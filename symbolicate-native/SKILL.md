@@ -22,7 +22,7 @@ description: 从 Android logcat 日志中提取 native 崩溃堆栈(tombstone),�
 ### 2. 运行脚本(必须用脚本,不要手动逐条敲 addr2line)
 
 ```bash
-python3 /Users/colorful/Documents/xylink/skills/little-skills/symbolicate-native/scripts/symbolicate_native.py <log文件> <带符号.so>
+python3 ~/.claude/skills/symbolicate-native/scripts/symbolicate_native.py <log文件> <带符号.so>
 ```
 
 可选参数:`--addr2line PATH`(手动指定 addr2line)、`-o OUTPUT`(自定义输出 txt 路径)、`-q`(静默)。
