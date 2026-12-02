@@ -195,8 +195,6 @@ fix: cloud config default layout [#596754]
    ```bash
    git commit -m "$(cat <<'EOF'
    <type>: <description> [<id>]
-
-   Co-Authored-By: Claude Sonnet 4.5 <noreply@anthropic.com>
    EOF
    )"
    ```

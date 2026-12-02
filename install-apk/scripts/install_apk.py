@@ -24,20 +24,24 @@ from pathlib import Path
 
 def parse_variant_and_build_type(full_variant):
     """
-    解析完整的 variant 字符串，提取 variant 和 build type
+    解析完整的 variant 字符串，提取 variant 和 build type（大小写不敏感）
 
     例如:
     - anchorPrivDebug -> variant='anchorPriv', build_type='Debug'
+    - anchorPrivdebug -> variant='anchorPriv', build_type='Debug'
     - privDebug -> variant='priv', build_type='Debug'
+    - debug -> variant='', build_type='Debug'
     - anchorPrivRelease -> variant='anchorPriv', build_type='Release'
+    - release -> variant='', build_type='Release'
     - gillPubDebug -> variant='gillPub', build_type='Debug'
     - gillPubRelease -> variant='gillPub', build_type='Release'
     """
-    if full_variant.endswith('Debug'):
-        variant = full_variant[:-5]  # 移除 'Debug'
+    full_lower = full_variant.lower()
+    if full_lower.endswith('debug'):
+        variant = full_variant[:-5]  # 移除 'Debug' 或 'debug'
         build_type = 'Debug'
-    elif full_variant.endswith('Release'):
-        variant = full_variant[:-7]  # 移除 'Release'
+    elif full_lower.endswith('release'):
+        variant = full_variant[:-7]  # 移除 'Release' 或 'release'
         build_type = 'Release'
     else:
         # 默认为 Release
@@ -191,14 +195,23 @@ def find_apk(variant, build_type, project_root, app_module):
     # 根据检测到的模块构建可能的路径
     module_prefix = "eapp" if app_module == "eapp" else "Coral"
 
+    # 构建 flavor 子目录（可能为空）
+    flavor_dir = variant if variant else ""
+    apk_name_prefix = f"{variant}{build_type}" if variant else build_type
+
     possible_paths = [
-        # Coral 项目 (app 模块)
-        project_root / "app" / "build" / "outputs" / "apk" / f"{variant}" / build_type_lower / f"{module_prefix}_{variant}{build_type}_*.apk",
-        # Becky 项目 (eapp 模块)
-        project_root / "eapp" / "build" / "outputs" / "apk" / f"{variant}" / build_type_lower / f"eapp-{variant}-{build_type_lower}.apk",
-        project_root / "eapp" / "build" / "outputs" / "apk" / f"{variant}" / build_type_lower / f"eapp-{variant}-{build_type_lower}-unsigned.apk",
-        project_root / "eapp" / "build" / "outputs" / "apk" / f"{variant}" / build_type_lower / "eapp.apk",
+        # Coral 项目 (app 模块) - 有 flavor
+        project_root / "app" / "build" / "outputs" / "apk" / flavor_dir / build_type_lower / f"{module_prefix}_{apk_name_prefix}_*.apk",
+        # Becky 项目 (eapp 模块) - 有 flavor
+        project_root / "eapp" / "build" / "outputs" / "apk" / flavor_dir / build_type_lower / f"eapp-{variant}-{build_type_lower}.apk" if variant else None,
+        project_root / "eapp" / "build" / "outputs" / "apk" / flavor_dir / build_type_lower / f"eapp-{variant}-{build_type_lower}-unsigned.apk" if variant else None,
+        project_root / "eapp" / "build" / "outputs" / "apk" / flavor_dir / build_type_lower / "eapp.apk",
+        # 无 flavor 的通用路径
+        project_root / app_module / "build" / "outputs" / "apk" / build_type_lower / f"{app_module}-{build_type_lower}.apk",
+        project_root / app_module / "build" / "outputs" / "apk" / build_type_lower / f"*.apk",
     ]
+    # 过滤掉 None
+    possible_paths = [p for p in possible_paths if p is not None]
 
     # 尝试精确匹配
     for path_pattern in possible_paths:
@@ -221,8 +234,14 @@ def find_apk(variant, build_type, project_root, app_module):
         # 查找所有包含 variant 和 build_type 的 APK
         apk_files = []
         for apk_file in build_dir.rglob("*.apk"):
-            if variant.lower() in str(apk_file).lower() and build_type_lower in str(apk_file).lower():
-                apk_files.append(apk_file)
+            name_lower = str(apk_file).lower()
+            # 匹配 build_type
+            if build_type_lower not in name_lower:
+                continue
+            # 如果有 variant，也匹配 variant
+            if variant and variant.lower() not in name_lower:
+                continue
+            apk_files.append(apk_file)
 
         # 选择最新的 APK（按修改时间）
         if apk_files:
@@ -310,9 +329,13 @@ def main():
         run_command(["./gradlew", "clean"], "清理项目", cwd=project_root)
 
     # 2. 编译 APK（每次都重新编译）
-    print(f"\n📦 开始编译: {variant}{build_type}")
-    gradle_task = f"assemble{variant[0].upper()}{variant[1:]}{build_type}"
-    run_command(["./gradlew", gradle_task], f"编译 {variant}{build_type}", cwd=project_root)
+    display_name = f"{variant}{build_type}" if variant else build_type
+    print(f"\n📦 开始编译: {display_name}")
+    if variant:
+        gradle_task = f"assemble{variant[0].upper()}{variant[1:]}{build_type}"
+    else:
+        gradle_task = f"assemble{build_type}"
+    run_command(["./gradlew", gradle_task], f"编译 {display_name}", cwd=project_root)
 
     # 3. 查找 APK
     apk_path = find_apk(variant, build_type, project_root, app_module)

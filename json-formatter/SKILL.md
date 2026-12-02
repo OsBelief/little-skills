@@ -7,40 +7,80 @@ description: 从日志输出中提取和格式化 JSON。当用户提供包含 J
 
 这个 skill 从日志输出中提取 JSON 并格式化,使其易于阅读。
 
-## 核心功能
+## 核心规则: 必须输出格式化后的完整 JSON
 
-### 1. 识别日志中的 JSON
+**这是最高优先级的要求。** 每次调用此 skill 时,必须输出格式化后的完整 JSON 串。不要省略、折叠或跳过任何部分。
 
-常见的日志格式:
+## 处理流程
+
+使用 Bash 工具运行 Python 脚本来解析和格式化 JSON。**必须使用脚本处理**,不要手动格式化。
+
+### 步骤 1: 提取 JSON
+
+从日志行中提取 JSON 部分:
+- 查找 `{` 或 `[` 作为 JSON 起始位置
+- 常见模式: `m={...}`, `data={...}`, `json={...}`, 或直接以 `{` 开头
+- 忽略日志前缀(时间戳、PID、日志级别、tag 等)
+
+### 步骤 2: 运行 Python 脚本格式化
+
+**必须**使用以下 Python 脚本模式处理输入:
+
+```python
+import json
+import sys
+
+raw = r'<提取的JSON字符串>'
+
+def expand_nested(obj):
+    """递归展开嵌套的 JSON 字符串"""
+    if isinstance(obj, dict):
+        return {k: expand_nested(v) for k, v in obj.items()}
+    elif isinstance(obj, list):
+        return [expand_nested(item) for item in obj]
+    elif isinstance(obj, str):
+        stripped = obj.strip()
+        if stripped.startswith('{') or stripped.startswith('['):
+            try:
+                parsed = json.loads(stripped)
+                return expand_nested(parsed)
+            except (json.JSONDecodeError, ValueError):
+                return obj
+        return obj
+    else:
+        return obj
+
+try:
+    data = json.loads(raw)
+    expanded = expand_nested(data)
+    print(json.dumps(expanded, indent=2, ensure_ascii=False))
+except json.JSONDecodeError as e:
+    print(f"JSON 解析失败: {e}")
+    print(f"原始输入: {raw[:500]}")
 ```
-03-24 09:34:58.041  1187  1910 I SdkJni  : n2a f=onConfMgmtStateChanged, m={"key":"value"}
-[2024-03-24 09:34:58] INFO  com.example.Logger: {"data":"..."}
-ERROR: {"error":"message","details":{...}}
-```
 
-**如何提取 JSON:**
-- 查找日志中的 JSON 开始标记(通常是 `{`)
-- 如果 JSON 在特定字段后(如 `m=`、`data=`、`json=`),提取该字段后的内容
-- 忽略日志前缀(时间戳、进程 ID、日志级别、tag 等)
+### 步骤 3: 输出结果
 
-### 2. 处理嵌套的 JSON 字符串
+**必须**将脚本输出的格式化 JSON 完整地展示给用户,包裹在 ````json` 代码块中。
 
-日志中常见双编码 JSON - JSON 字符串的值本身也是 JSON:
+## 输出规范
 
-```json
-{
-  "commonJson": "{\"multiScreen\":\"{\\\"noContent\\\":[...]}\",...}",
-  "config": "{\"enabled\":true,\"settings\":\"{\\\"value\\\":123}\"}"
-}
-```
+1. **必须输出格式化后的完整 JSON** — 硬性要求,不可省略
+2. 使用 `json` 代码块包裹输出
+3. 2 空格缩进
+4. 递归展开所有嵌套的 JSON 字符串(双编码、三编码等)
+5. 保持原始数据类型
 
-**格式化策略:**
-- 首先格式化最外层 JSON
-- 识别值是 JSON 字符串的字段(如 `commonJson`, `multiScreen1/2/3`, `customizedLayout`, `notifySet` 等)
-- 递归解析和格式化这些嵌套的 JSON 字符串
-- 展示完整的多层结构
+## 嵌套 JSON 识别
 
-### 3. 精确截断处理
+这些字段值通常是嵌套的 JSON 字符串,需要递归解析:
+- `commonJson`, `multiScreen`, `multiScreen1/2/3`
+- `customizedLayout`, `notifySet`
+- `config`, `settings`, `options`
+- `data`, `payload`, `metadata`
+- 任何值以 `"{` 开头的字段
+
+## 截断处理
 
 **当日志被截断时:**
 
@@ -69,77 +109,14 @@ ERROR: {"error":"message","details":{...}}
 - 在截断点停止,保持原始的不完整状态
 - 如果截断发生在字符串中间,保持字符串未闭合状态
 
-### 4. 输出格式
-
-使用以下规则:
-- 2 空格缩进
-- 键值对在不同行
-- 数组和对象的每个元素换行
-- 保持原始数据类型(数字、布尔值、null)
-
-## 工作流程
-
-1. **分析输入**
-   - 识别是否为日志行或纯 JSON 字符串
-   - 如果是日志,定位 JSON 起始位置
-   - 检查是否完整或被截断
-
-2. **提取 JSON**
-   - 对于日志,去除前缀提取 JSON 部分
-   - 对于纯 JSON,直接使用
-
-3. **解析和格式化**
-   - 解析外层 JSON(如果可能)
-   - 识别嵌套的 JSON 字段
-   - 递归解析嵌套的 JSON 字符串
-   - 应用格式化规则
-
-4. **输出**
-   - 使用中文说明
-   - 展示格式化后的 JSON
-   - 如果截断,标注截断位置
-   - 对于多层 JSON,可提供结构说明
-
-## 识别嵌套 JSON 的提示
-
-这些字段名通常包含嵌套 JSON:
-- `commonJson`
-- `multiScreen`, `multiScreen1`, `multiScreen2`, `multiScreen3`
-- `customizedLayout`
-- `notifySet`
-- `config`, `settings`, `options`
-- `data`, `payload`, `metadata`
-- 任何值以 `"{` 开头的字段
-
 ## 错误处理
 
-- 如果 JSON 完全无效,告知用户并提供原始输入
-- 如果部分嵌套 JSON 无法解析,跳过该部分继续格式化其余内容
+- JSON 完全无效时: 告知用户并提供原始输入前 500 字符
+- 部分嵌套解析失败: 跳过该部分,继续格式化其余内容
 - 明确说明哪些部分格式化失败
-
-## 示例
-
-**示例 1: 简单日志**
-```
-输入: 03-24 09:34:58.041 1187 1910 I SdkJni : m={"name":"test","value":123}
-输出: 格式化后的 JSON
-```
-
-**示例 2: 嵌套 JSON**
-```
-输入: {"config":"{\"a\":1,\"b\":2}"}
-输出: 完全展开的格式化 JSON
-```
-
-**示例 3: 截断的 JSON**
-```
-输入: {"key":"value","nested":{"array":[1,2,
-输出: 在 [1,2, 处停止的格式化结果
-```
 
 ## 注意事项
 
 - 始终使用中文与用户交互
-- 保留原始数据的完整性
-- 对于大型 JSON,可考虑提供摘要或部分展开
-- 如果用户需要特定格式,按需调整
+- **必须输出格式化后的 JSON 串**,这是不可省略的步骤
+- 使用 Python 脚本处理,确保准确性
