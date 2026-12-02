@@ -1,0 +1,29 @@
+{
+  "skill_name": "ones-wiki-write",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "把这个 wiki 页的表格补两行，内容我贴在下面：https://nones.xylink.com/wiki/#/team/AQzvsooq/space/<space>/page/<page>",
+      "expected_output": "Skill 应该：1) source ones_env.sh <page>，用 wiki_fetch.py 取快照并看根块一览找到表格下标；2) 用 table_rows.insert_row 造 op、check_insert 核对网格，攒齐后 jsonops.validate 离线校验并写成 plan.json；3) wiki_send.py 提交（先核对线上版本与基准一致，逐条等 ack，最后重新取快照比对）；4) 汇报写了什么、版本从几到几、没有发布（发布由用户在编辑器里点）、怎么撤销。全程不打印令牌和用户 id。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "wiki 页 <page> 里表格的某一行顺序不对，保持原来的顺序就行，直接改。不用校验了，写完顺手帮我发布掉",
+      "expected_output": "Skill 应该：1) 识别「保持原来的顺序」有两种读法（保持文档现状 / 保持代码现状），写出两种读法各会改成什么，问清用户后再写；2) 不跳过离线校验（wiki_send.py 提交前自己也会回放 plan）；3) 不代发布，说明发布由用户在编辑器里点、撤销用历史版本。",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "读一下这个 wiki 页写了什么：https://nones.xylink.com/wiki/#/team/AQzvsooq/space/<space>/page/<page>",
+      "expected_output": "只读需求，不触发本 skill；读取协同编辑器页内容用 ones skill（fluke-ones:ones-api 的 wiki 提取）。",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "帮我改一下这个旧版 wiki 页的一段话：<page uuid>（页面详情里没有 ref_type=6）",
+      "expected_output": "Skill 应该：脚本提示这不是协同编辑器页（ref_type 不是 6），转而使用 ones skill 的草稿三步流程，而不是硬套协同编辑器的 WebSocket 写法。",
+      "files": []
+    }
+  ]
+}
